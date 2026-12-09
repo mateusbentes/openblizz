@@ -65,6 +65,9 @@ private:
     [[nodiscard]] std::size_t install_data(const InstallPlan& plan, const std::filesystem::path& directory,
                                            std::size_t jobs) const;
     void write_storage_metadata(const InstallPlan& plan, const std::filesystem::path& directory) const;
+    [[nodiscard]] BuildInfoRecord build_info_record(const InstallPlan& plan) const;
+    [[nodiscard]] static std::filesystem::path build_info_target(const std::filesystem::path& directory);
+    void write_build_info(const InstallPlan& plan, const std::filesystem::path& directory) const;
 
     Catalog& catalog_;
     std::filesystem::path cache_root_;

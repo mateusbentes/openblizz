@@ -429,7 +429,8 @@ std::string format_build_info(const BuildInfoRecord& record) {
     };
     out << record.branch << "|1|" << record.build_key << '|' << record.cdn_key << '|' << record.install_key << '|'
         << record.install_size << '|' << record.cdn_path << '|' << join(record.cdn_hosts) << '|'
-        << join(record.cdn_servers) << '|' << record.tags << "|||" << record.version << "||" << record.product << '\n';
+        << join(record.cdn_servers) << '|' << record.tags << "|||" << record.version << '|' << record.keyring << '|'
+        << record.product << '\n';
     return out.str();
 }
 
@@ -437,6 +438,24 @@ std::string build_info_tags(const std::string& region, const std::string& locale
     std::string upper = region;
     std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return std::toupper(c); });
     return "Windows x86_64 " + upper + "? " + locale + " speech?:Windows x86_64 " + upper + " " + locale + " text?";
+}
+
+void keep_existing_tags(const std::string& existing, BuildInfoRecord& record) {
+    const auto line_start = existing.find('\n');
+    if (line_start == std::string::npos) return;
+    auto line_end = existing.find('\n', line_start + 1);
+    if (line_end == std::string::npos) line_end = existing.size();
+    const auto line = existing.substr(line_start + 1, line_end - line_start - 1);
+    std::vector<std::string> cells;
+    std::size_t begin = 0;
+    while (true) {
+        const auto separator = line.find('|', begin);
+        cells.push_back(line.substr(begin, separator == std::string::npos ? std::string::npos : separator - begin));
+        if (separator == std::string::npos) break;
+        begin = separator + 1;
+    }
+    if (cells.size() < 15 || cells[9].empty()) return;
+    record.tags = cells[9];
 }
 
 void write_casc_config(const std::filesystem::path& data_dir, const std::string& hash,

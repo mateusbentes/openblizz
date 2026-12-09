@@ -104,10 +104,15 @@ struct BuildInfoRecord {
     std::vector<std::string> cdn_servers;
     std::string tags;            // "Windows x86_64 US? enUS speech?:Windows x86_64 US enUS text?"
     std::string version;
+    std::string keyring;         // KeyRing column: keyring hash the client uses for BLTE E chunks
     std::string product;
 };
 
 [[nodiscard]] std::string format_build_info(const BuildInfoRecord& record);
+// Reuses the product tag list already present in an existing `.build.info`: it
+// carries feature flags (DX11/DX12, geolocation) that NGDP does not expose, so a
+// rewrite must not silently drop them.
+void keep_existing_tags(const std::string& existing, BuildInfoRecord& record);
 [[nodiscard]] std::string build_info_tags(const std::string& region, const std::string& locale);
 void write_casc_config(const std::filesystem::path& data_dir, const std::string& hash,
                        const std::vector<std::uint8_t>& bytes);

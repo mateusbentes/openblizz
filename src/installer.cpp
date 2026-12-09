@@ -613,6 +613,13 @@ std::size_t Installer::install(const InstallPlan& plan, const std::filesystem::p
         write_storage_metadata(plan, directory);
         std::cout << "CASC objects stored: " << stored << '\n';
         completed += stored;
+    } else {
+        // Products whose content lives in a Battle.net-managed store (Overwatch)
+        // carry no CASC objects here, but the client still resolves its content
+        // archive through the build key in `.build.info`: leaving a stale file
+        // makes it reject the freshly installed binaries (manifest error /
+        // "problem starting Overwatch").
+        write_build_info(plan, directory);
     }
     return completed.load();
 }
@@ -816,6 +823,10 @@ void Installer::write_storage_metadata(const InstallPlan& plan, const std::files
         if (!std::filesystem::exists(target)) write_atomic(target, archive_index_bytes(plan.cdn, hash));
     }
 
+    write_atomic(directory / ".build.info", format_build_info(build_info_record(plan)));
+}
+
+BuildInfoRecord Installer::build_info_record(const InstallPlan& plan) const {
     BuildInfoRecord record;
     record.branch = plan.version.region;
     record.build_key = plan.version.build_config;
@@ -827,8 +838,38 @@ void Installer::write_storage_metadata(const InstallPlan& plan, const std::files
     record.cdn_servers = plan.cdn.servers;
     record.tags = build_info_tags(plan.version.region, plan.locale);
     record.version = plan.version.version_name;
+    record.keyring = plan.version.keyring;
     record.product = plan.version.product;
-    write_atomic(directory / ".build.info", format_build_info(record));
+    return record;
+}
+
+// Battle.net keeps `.build.info` in the install root, one level above the
+// versioned data directory (`<root>/_retail_`), and the game reads it from
+// there. Follow an existing file wherever it lives; otherwise write next to the
+// directory we were given.
+std::filesystem::path Installer::build_info_target(const std::filesystem::path& directory) {
+    std::error_code error;
+    const auto parent = directory.parent_path();
+    if (!parent.empty() && std::filesystem::is_regular_file(parent / ".build.info", error)) {
+        return parent / ".build.info";
+    }
+    return directory / ".build.info";
+}
+
+void Installer::write_build_info(const InstallPlan& plan, const std::filesystem::path& directory) const {
+    const auto target = build_info_target(directory);
+    file_safety::check_target(target, true);
+    auto record = build_info_record(plan);
+    if (std::filesystem::exists(target)) {
+        try {
+            const auto existing = read_file(target);
+            keep_existing_tags(std::string(existing.begin(), existing.end()), record);
+        } catch (const std::exception&) {
+            // An unreadable file is not a reason to skip the update.
+        }
+    }
+    write_atomic(target, format_build_info(record));
+    std::cout << ".build.info written: " << target.string() << " (build " << record.version << ")\n";
 }
 
 std::vector<std::string> Installer::verify(const InstallPlan& plan,
@@ -901,6 +942,9 @@ std::vector<std::string> Installer::verify(const InstallPlan& plan,
 std::size_t Installer::repair(const InstallPlan& plan, const std::filesystem::path& directory,
                               const std::string& locale, std::size_t jobs) const {
     const auto failures = verify(plan, directory, locale, true);
+    // `.build.info` is bookkeeping, not an install file: refresh it even when no
+    // file needed repair, otherwise a stale build key still blocks the client.
+    if (!plan.casc) write_build_info(plan, directory);
     if (failures.empty()) return 0;
     std::set<std::string> broken;
     for (const auto& failure : failures) broken.insert(failure.substr(0, failure.find(':')));
